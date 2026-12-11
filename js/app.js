@@ -214,7 +214,7 @@
     function intro() {
       const r = cfg.rounds[ri];
       if (!r) return finishAll();
-      if (!r.items.length) { ri++; return intro(); }
+      if (!r.items.length && !cfg.endless) { ri++; return intro(); }   // у тренировки вопросы добираются по одному, пустой список там норма
       if (cfg.rounds.length === 1 && !r.note) return next();
       render(`<div class="narrow"><section class="slip slip--${r.color || 0}">
         <div class="slip__head"><span>Раунд ${ri + 1} из ${cfg.rounds.length}</span><span class="slip__count">${r.items.length} ${plural(r.items.length, 'вопрос', 'вопроса', 'вопросов')}</span></div>
@@ -435,5 +435,10 @@
   $('#dbInfo').textContent = QS.length ? `В базе ${QS.length} ${plural(QS.length, 'вопрос', 'вопроса', 'вопросов')}` : '';
   badge();
   window.addEventListener('hashchange', go);
+  // ссылка на уже открытый раздел («Ещё тренировка», «Ещё игра», пункт меню) не меняет адрес, поэтому экран перерисовываем сами
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (a && a.getAttribute('href') === location.hash) { e.preventDefault(); go(); }
+  });
   go();
 })();
