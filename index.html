@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бланк: тренажёр для квизов</title>
+<meta name="description" content="Тренажёр для подготовки к классическим квизам: текстовые вопросы и вопросы с картинками, игра по раундам, работа над ошибками.">
+<meta name="theme-color" content="#1d2145">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Dela+Gothic+One&family=Golos+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css?v=202612111709">
+</head>
+<body>
+<a class="skip" href="#view">К содержимому</a>
+<header class="top">
+  <a class="logo" href="#/" aria-label="Бланк, на главную"><span class="logo__mark" aria-hidden="true"></span>Бланк</a>
+  <nav class="nav" aria-label="Разделы">
+    <a href="#/game" data-nav="game">Игра</a>
+    <a href="#/train" data-nav="train">Тренировка</a>
+    <a href="#/mistakes" data-nav="mistakes">Ошибки<span class="nav__badge" id="missBadge" hidden></span></a>
+    <a href="#/stats" data-nav="stats">Статистика</a>
+  </nav>
+</header>
+<main id="view" tabindex="-1"></main>
+<footer class="foot">
+  <a href="#/about">Источники и лицензии</a>
+  <span id="dbInfo"></span>
+</footer>
+<noscript><p style="padding:24px;color:#fff">Тренажёру нужен JavaScript.</p></noscript>
+<script src="data/questions.js?v=202612111709"></script>
+<script src="js/app.js?v=202612111709"></script>
+</body>
+</html>

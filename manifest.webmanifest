@@ -1,0 +1,10 @@
+{
+  "name": "Бланк: тренажёр для квизов",
+  "short_name": "Бланк",
+  "lang": "ru",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1d2145",
+  "theme_color": "#1d2145",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
