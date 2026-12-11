@@ -51,6 +51,11 @@ THEME_CAT = {t: c for c, ts in SI_THEMES.items() for t in ts}
 SKIP_IDS = {504184, 504224, 504247, 504901, 505008, 505022, 505024, 505037, 504854}
 
 
+# Вопросы «Что? Где? Когда?» берём только со статистикой турнира: не меньше 15 команд и доля взявших не ниже порога.
+CHGK_MIN_RATE, CHGK_EASY_RATE, CHGK_LIMIT = 0.6, 0.75, 1200
+# Пакеты «Своей игры», вопросы которых просмотрены (устаревшие и местные убраны через SKIP_IDS).
+# Новый пакет добавляйте сюда только после такого же просмотра.
+SI_PACKS = {7466, 7467, 7471, 7473, 7474}
 NOT_RUSSIAN = re.compile("[іїєґўІЇЄҐЎ]")      # украинские и белорусские буквы: тренажёр на русском
 
 
@@ -112,8 +117,8 @@ def gotquestions():
                     continue            # вопросы на других языках, составные (дуплет, блиц) и с пометками в поле ответа
                 if pack.get("type") == "si":
                     cat = THEME_CAT.get(tour["title"].strip())
-                    if not cat or len(text) > 400 or len(clean(q["answer"])) > 60:
-                        continue
+                    if pack["id"] not in SI_PACKS or not cat or len(text) > 400 or len(clean(q["answer"])) > 60:
+                        continue        # «Свою игру» берём только из пакетов, которые просмотрены глазами
                     num = int(q.get("number") or 30)
                     si.append(gq_question(pack, tour, q, cat, 1 if num <= 30 else 2, "si"))
                 elif pack.get("type") == "kvrm":
@@ -121,15 +126,22 @@ def gotquestions():
                     if not (ca and tc and sum(tc) >= 15):
                         continue
                     rate = sum(ca) / sum(tc)
-                    if rate < 0.6 or len(text) > 420 or len(clean(q["answer"])) > 60:
+                    if rate < CHGK_MIN_RATE or len(text) > 420 or len(clean(q["answer"])) > 60:
                         continue
-                    if re.search(r"раздат|перед вами|внимание, |в вопросе есть замен|\[", text, re.I):
-                        continue        # вопросы с раздаткой, заменами и пометками ведущему без контекста не играются
-                    d = gq_question(pack, tour, q, "ЧГК: логика", 3, "chgk")
+                    if re.search(r"раздат|перед вами|внимание, |в вопросе есть замен|\[", text, re.I) \
+                            or re.search(r"см\. комментарий|картинк", clean(q["answer"]), re.I):
+                        continue       # вопросы с раздаткой, заменами и пометками ведущему без контекста не играются
+                    # вопросы на логику: чем больше команд взяли вопрос, тем он проще для одного игрока
+                    d = gq_question(pack, tour, q, "Логика", 2 if rate >= CHGK_EASY_RATE else 3, "chgk")
                     d["rate"] = round(rate, 2)
                     chgk.append(d)
     chgk.sort(key=lambda d: -d["rate"])
-    return si, chgk[:320]
+    seen, uniq = set(), []
+    for d in chgk:                      # один и тот же вопрос бывает в нескольких пакетах (синхрон и его перепечатка)
+        key = re.sub(r"[^a-zа-яё0-9]+", "", d["q"].lower())
+        if key not in seen:
+            seen.add(key); uniq.append(d)
+    return si, uniq[:CHGK_LIMIT]
 
 
 # ---------- Wikidata ----------

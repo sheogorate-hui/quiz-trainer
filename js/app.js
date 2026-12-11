@@ -317,14 +317,14 @@
 
   // ---------- главная ----------
   function home() {
-    const text = QS.filter(q => !q.img), pics = QS.filter(q => q.img);
+    const text = QS.filter(q => !q.img), pics = QS.filter(q => q.img), logicN = QS.filter(q => q.set === 'chgk').length;
     if (!QS.length) return render('<div class="panel empty"><h2>База вопросов не загружена</h2><p class="muted">Нет файла data/questions.js. Соберите его: python3 tools/build_db.py</p></div>');
     const answered = Object.keys(store.seen).filter(id => byId.has(id)).length;
     render(`
       <div class="home">
         <div>
           <h1>Минута на&nbsp;вопрос. Как на&nbsp;игре.</h1>
-          <p class="lead">Тренажёр для классических квизов: ${text.length} ${plural(text.length, 'текстовый вопрос', 'текстовых вопроса', 'текстовых вопросов')} и ${pics.length} с картинками. Отвечайте письменно, как на бланке, и разбирайте то, что не взяли.</p>
+          <p class="lead">Тренажёр для классических квизов: ${logicN} ${plural(logicN, 'вопрос', 'вопроса', 'вопросов')} на логику, ${text.length - logicN} на эрудицию и ${pics.length} с картинками. Отвечайте письменно, как на бланке, и разбирайте то, что не взяли.</p>
           <div class="row" style="margin-top:22px">
             <a class="btn btn--sun" href="#/game">Сыграть игру</a>
             <a class="btn btn--line" href="#/train">Выбрать темы</a>
@@ -334,7 +334,7 @@
         <div class="home__slip" id="warm"></div>
       </div>
       <div class="modes">
-        <a class="mode" href="#/game"><b>Игра</b><span>Четыре раунда, таймер, счёт по раундам. Текст, картинки и блиц.</span></a>
+        <a class="mode" href="#/game"><b>Игра</b><span>Пять раундов, таймер, счёт по раундам. Логика, эрудиция, картинки и блиц.</span></a>
         <a class="mode" href="#/train"><b>Тренировка</b><span>Вопросы подряд по выбранным темам. Сначала новые и те, где ошибались.</span></a>
         <a class="mode" href="#/mistakes"><b>Ошибки</b><span>Всё, что вы не взяли. Вопрос уходит из списка после верного ответа.</span></a>
       </div>`);
@@ -342,7 +342,11 @@
     let stopAsk = null;
     cleanup = () => { if (stopAsk) stopAsk(); };
     const warm = () => {
-      const pool = shuffle(QS.filter(q => !used.has(q.id) && q.q.length < 220 && (q.level || 2) <= 2));
+      // через раз вопрос на логику (из лёгких), через раз на эрудицию
+      const wantLogic = used.size % 2 === 0;
+      const short = QS.filter(q => !used.has(q.id) && q.q.length < 260 && (q.level || 2) <= 2);
+      const kind = short.filter(q => (q.set === 'chgk') === wantLogic);
+      const pool = shuffle(kind.length ? kind : short);
       const q = pool.find(x => !store.seen[x.id]) || pool[0]; if (!q) return;
       used.add(q.id);
       const first = used.size === 1;
@@ -354,20 +358,35 @@
   }
 
   // ---------- игра ----------
+  const isLogic = q => q.set === 'chgk';
   function gameSetup() {
-    const open = QS.filter(q => !q.img && !q.options), textAny = QS.filter(q => !q.img);
+    const text = QS.filter(q => !q.img && !isLogic(q));
+    const facts = text.filter(q => !q.options).length >= 12 ? text.filter(q => !q.options) : text;
+    const easyFacts = facts.filter(q => (q.level || 2) <= 2);
+    const logic = QS.filter(isLogic), logicEasy = logic.filter(q => (q.level || 3) <= 2), logicHard = logic.filter(q => (q.level || 3) >= 3);
     const pics = QS.filter(q => q.img), quick = QS.filter(q => q.options && q.options.length > 1);
+    // раунды игры: больше всего вопросов на логику, факты для разминки и блица
+    const plan = [
+      { title: 'Разминка', hint: 'короткие вопросы на эрудицию', n: 5, pool: easyFacts.length >= 5 ? easyFacts : facts, mode: 'open',
+        note: 'Пять коротких вопросов на эрудицию. Ответ пишете сами; опечатки прощаются, спорный ответ можно засчитать вручную.' },
+      { title: 'Логика', hint: 'ответ можно вычислить из текста вопроса', n: 6, pool: logicEasy.length >= 6 ? logicEasy : logic, mode: 'open',
+        note: 'Шесть вопросов, где ответ не нужно помнить: его можно вывести из подсказок в тексте. Читайте внимательно.' },
+      { title: 'Картинки', hint: 'картины, портреты, здания, флаги', n: 5, pool: pics, mode: 'open',
+        note: 'Пять вопросов с изображениями: кто это, что это, чья работа.' },
+      { title: 'Логика потруднее', hint: 'вопросы, которые берёт не каждая команда', n: 6, pool: logicHard.length >= 6 ? logicHard : logic, mode: 'open',
+        note: 'Ещё шесть вопросов на логику, посложнее. Ищите в тексте лишние на первый взгляд детали: обычно это и есть подсказка.' },
+      { title: 'Блиц', hint: 'четыре варианта, 15 секунд на вопрос', n: 6, pool: quick, mode: 'choice', time: 15,
+        note: 'Шесть быстрых вопросов с вариантами ответа. На каждый 15 секунд. Отвечать можно клавишами 1–4.' },
+    ].filter(r => r.pool.length).map((r, i) => Object.assign(r, { n: Math.min(r.n, r.pool.length), color: i % 4 + 1 }));
+    const total = plan.reduce((s, r) => s + r.n, 0);
     const t = store.prefs.time;
     render(`<div class="narrow">
       <h1>Классическая игра</h1>
-      <p class="lead">26 вопросов в четырёх раундах. После каждого ответа сразу виден разбор.</p>
+      <p class="lead">${total} ${plural(total, 'вопрос', 'вопроса', 'вопросов')} в ${plan.length} раундах. После каждого ответа сразу виден разбор.</p>
       <ol class="rounds">
-        <li class="slip--1" style="background:var(--slip-1)"><i>1</i><span>Разминка<br><small>текстовые вопросы, ответ пишете сами</small></span><small>6</small></li>
-        <li style="background:var(--slip-2)"><i>2</i><span>Картинки<br><small>картины, портреты, здания, флаги</small></span><small>6</small></li>
-        <li style="background:var(--slip-3)"><i>3</i><span>Эрудиция<br><small>текстовые вопросы потруднее</small></span><small>6</small></li>
-        <li style="background:var(--slip-4)"><i>4</i><span>Блиц<br><small>четыре варианта, 15 секунд на вопрос</small></span><small>8</small></li>
+        ${plan.map((r, i) => `<li style="background:var(--slip-${r.color})"><i>${i + 1}</i><span>${esc(r.title)}<br><small>${esc(r.hint)}</small></span><small>${r.n}</small></li>`).join('')}
       </ol>
-      <fieldset class="field"><legend>Время на вопрос в раундах 1–3</legend>
+      <fieldset class="field"><legend>Время на вопрос (кроме блица)</legend>
         <div class="chips" id="timeChips">${[[30, '30 секунд'], [60, '60 секунд'], [0, 'Без таймера']].map(([v, l]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${t === v}">${l}</button>`).join('')}</div>
       </fieldset>
       <button class="btn btn--sun js-start" type="button">Начать игру</button>
@@ -379,15 +398,8 @@
     });
     $('.js-start').addEventListener('click', () => {
       const time = store.prefs.time, used = new Set();
-      const src1 = open.length >= 12 ? open : textAny;
-      const easy = src1.filter(q => (q.level || 2) <= 2), hard = src1.filter(q => (q.level || 2) >= 3);
-      const mk = (qs, mode, tm) => qs.map(q => ({ q, mode, time: tm }));
-      const rounds = [
-        { title: 'Разминка', note: 'Шесть текстовых вопросов. Ответ пишете сами; опечатки прощаются, спорный ответ можно засчитать вручную.', color: 1, items: mk(pick(easy.length >= 6 ? easy : src1, 6, used), 'open', time) },
-        { title: 'Картинки', note: 'Шесть вопросов с изображениями: кто это, что это, чья работа.', color: 2, items: mk(pick(pics, 6, used), 'open', time) },
-        { title: 'Эрудиция', note: 'Ещё шесть текстовых вопросов, посложнее.', color: 3, items: mk(pick(hard.length >= 6 ? hard : src1, 6, used), 'open', time) },
-        { title: 'Блиц', note: 'Восемь быстрых вопросов с вариантами ответа. На каждый 15 секунд. Отвечать можно клавишами 1–4.', color: 4, items: mk(pick(quick, 8, used), 'choice', 15) },
-      ];
+      const rounds = plan.map(r => ({ title: r.title, note: r.note, color: r.color,
+        items: pick(r.pool, r.n, used).map(q => ({ q, mode: r.mode, time: r.time === undefined ? time : r.time })) }));
       play({ rounds, onDone: (results, total) => {
         if (results.length === total) { store.games.unshift({ t: Date.now(), ok: results.filter(r => r.right).length, total }); store.games = store.games.slice(0, 30); save(); }
         summary(results.length === total ? 'Игра сыграна' : 'Игра прервана', results, rounds, '<a class="btn btn--sun" href="#/game">Ещё игра</a>');
