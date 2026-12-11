@@ -62,6 +62,7 @@ const T = [
 let bad = 0;
 for (const [q, inp, exp, why] of T) { const got = isRight(q, inp); if (got !== exp) { bad++; console.log(`НЕ ТАК: «${q.a}» <- «${inp}»: ${got}, ожидалось ${exp} (${why})`); } }
 // у каждого вопроса базы: сам ответ, варианты зачёта и правильный вариант из списка засчитываются
-let self = 0; for (const q of QS) { if (!isRight(q, q.a)) { self++; console.log('сам ответ не засчитан:', q.id, q.a); } for (const v of q.accept || []) if (v.trim() && !isRight(q, v)) { self++; console.log('зачёт не засчитан:', q.id, v); } }
+let self = 0; for (const q of QS) { if (q.self) continue;   // развёрнутый ответ сверяет сам игрок
+  if (!isRight(q, q.a)) { self++; console.log('сам ответ не засчитан:', q.id, q.a); } for (const v of q.accept || []) if (v.trim() && !isRight(q, v)) { self++; console.log('зачёт не засчитан:', q.id, v); } }
 console.log(`проверок ${T.length}, не прошло ${bad}; вопросов ${QS.length}, не засчитан свой ответ ${self}`);
 process.exit(bad || self ? 1 : 0);

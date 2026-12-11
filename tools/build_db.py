@@ -16,6 +16,7 @@ import json, pathlib, random, re, sys, datetime
 PROJECT = pathlib.Path(sys.argv[1]).resolve()
 GQ_DIR = pathlib.Path(sys.argv[2]).resolve()
 FREE_ONLY = "--free-only" in sys.argv
+NO_QV = "--no-quizvopros" in sys.argv
 HERE = pathlib.Path(__file__).resolve().parent
 random.seed(20261211)
 
@@ -142,6 +143,50 @@ def gotquestions():
         if key not in seen:
             seen.add(key); uniq.append(d)
     return si, uniq[:CHGK_LIMIT]
+
+
+# ---------- quizvopros.ru ----------
+QV_LICENSE = "права принадлежат владельцам сайта"
+
+
+def quizvopros():
+    """Вопросы для квиза с quizvopros.ru (разобраны collect_quizvopros.py). Ответ на сайте часто дан целой фразой
+    с пояснением: такие вопросы помечаем self, и игрок сверяет ответ сам."""
+    f = PROJECT / "data" / "raw_quizvopros.json"
+    if FREE_ONLY or NO_QV or not f.exists():
+        return []
+    out = []
+    for it in json.loads(f.read_text(encoding="utf-8"))["questions"]:
+        a = it["a"].strip()
+        d = {"id": f"qv{it['key']}", "set": "qv", "cat": "Квизовые вопросы", "level": 2, "q": it["q"], "a": a,
+             "src": {"name": "quizvopros.ru", "url": it["url"], "authors": [],
+                     "pack": f"Часть {it['part']}" if it.get("part") else it["title"], "license": QV_LICENSE}}
+        first, rest = qv_split(a)
+        tail = re.fullmatch(r"(.{2,45}?)\s*\((.{60,})\)\.?", a, re.S)     # «Apple (длинное пояснение в скобках)»
+        if tail and "(" not in tail.group(1) and qv_short(tail.group(1)):
+            d["a"], d["comment"] = tail.group(1), tail.group(2)
+        elif rest and qv_short(first):
+            d["a"], d["comment"] = first, rest      # «Камчатка. Эзельсбанк — „ослиная скамья“…»: ответ и пояснение к нему
+        elif not qv_short(a) or not re.search(r"[A-Za-zА-Яа-яЁё0-9]", a):
+            d["self"] = True                        # ответ дан целой фразой: автоматически не проверить
+        out.append(d)
+    return out
+
+
+def qv_short(s):
+    """Короткий ответ, который можно сверить автоматически: одна фраза до пяти слов (пояснение в скобках не в счёт)."""
+    core = re.sub(r"\([^)]*\)", " ", s).strip()
+    return 0 < len(core) <= 45 and len(core.split()) <= 5 and not re.search(r"[.!?…:;]\s+\S", core)
+
+
+def qv_split(a):
+    """Делит «Ответ. Пояснение…» по концу первого предложения. Инициалы («А. С. Пушкин») границей не считаются."""
+    for m in re.finditer(r"[.!?…]\s+(?=[А-ЯЁA-Z«\"„—–])", a):
+        head = a[:m.start() + 1]
+        last = re.findall(r"[A-Za-zА-Яа-яЁё]+", head)
+        if last and len(last[-1]) >= 3:
+            return head.strip(), a[m.end():].strip()
+    return a, ""
 
 
 # ---------- Wikidata ----------
@@ -300,7 +345,14 @@ def wikidata():
 def main():
     wd = wikidata()
     si, chgk = ([], []) if FREE_ONLY else gotquestions()
-    qs = si + chgk + wd
+    qv = quizvopros()
+    key = lambda q: re.sub(r"[^a-zа-яё0-9]+", "", q["q"].lower().replace("\u0301", ""))
+    have = {key(q) for q in si + chgk}          # тот же вопрос уже есть с автором и пакетом: оставляем его
+    dup = [q for q in qv if key(q) in have]
+    qv = [q for q in qv if key(q) not in have]
+    if dup:
+        print("  quizvopros: повторов с gotquestions убрано", len(dup))
+    qs = si + chgk + qv + wd
     for q in qs:
         q.pop("rate", None)
     ids = [q["id"] for q in qs]
@@ -310,6 +362,10 @@ def main():
         sources.append({"name": "gotquestions.online", "url": "https://gotquestions.online/copyright", "count": len(si) + len(chgk),
                         "license": GQ_LICENSE, "license_url": GQ_LICENSE_URL,
                         "note": "Вопросы «Своей игры» и «Что? Где? Когда?» приведены дословно, с указанием авторов. Только некоммерческое использование."})
+    if qv:
+        sources.append({"name": "quizvopros.ru", "url": "https://quizvopros.ru/", "count": len(qv),
+                        "license": QV_LICENSE, "license_url": "",
+                        "note": "Вопросы для квиза приведены дословно, со ссылкой на подборку, из которой взяты."})
     if wd:
         sources.append({"name": "Wikidata и Wikimedia Commons", "url": "https://www.wikidata.org/", "count": len(wd),
                         "license": "CC0 (данные)", "license_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.ru",

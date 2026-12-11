@@ -56,6 +56,7 @@
   const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
+  const isLogic = q => q.set === 'chgk' || q.set === 'qv';   // ответ выводится из текста вопроса
   // взвешенная выборка: сначала то, что ещё не видели и в чём ошибались
   function pick(pool, n, exclude) {
     const ex = exclude || new Set();
@@ -67,7 +68,7 @@
     const out = [], topics = {}, rest = [];
     for (const [, q] of scored) {
       // разнообразие: не больше двух вопросов одной темы «Своей игры» или одного вида (флаги, портреты и т. п.)
-      const t = q.topic || (q.set === 'si' || q.set === 'chgk' ? q.id : q.set);
+      const t = q.topic || (q.set === 'si' || isLogic(q) ? q.id : q.set);
       if ((topics[t] || 0) >= 2) { rest.push(q); continue; }
       topics[t] = (topics[t] || 0) + 1; out.push(q);
       if (out.length === n) break;
@@ -185,8 +186,29 @@
     const stop = () => { if (tick) { clearInterval(tick); tick = null; } document.removeEventListener('keydown', onKey); };
     function finish(given, timeout) {
       if (finished) return; finished = true; stop();
+      if (q.self && !useOptions && given) return judge(given, timeout);   // развёрнутый ответ сверяет сам игрок
       let right = !timeout || given ? isRight(q, given) : false;
       if (useOptions) right = norm(given) === norm(q.a);
+      settle(right, given, timeout);
+    }
+    // ответ в источнике дан целой фразой: показываем его и спрашиваем, совпало ли по смыслу
+    function judge(given, timeout) {
+      $('.js-input', host).hidden = true;
+      const v = $('.js-verdict', host);
+      v.innerHTML = `
+        <div class="reveal">
+          <div class="reveal__label">Вы написали</div><div class="reveal__yours">${esc(given)}</div>
+          <div class="reveal__label">Правильный ответ</div>
+          <p class="reveal__answer reveal__answer--long">${esc(q.a)}</p>
+          <p class="reveal__text">Ответ развёрнутый, поэтому сверьте сами: совпало по смыслу?</p>
+          <div class="row"><button class="btn js-yes" type="button">Взял</button><button class="btn btn--ghost js-no" type="button">Не взял</button></div>
+        </div>`;
+      $('.js-yes', v).addEventListener('click', () => settle(true, given, timeout));
+      $('.js-no', v).addEventListener('click', () => settle(false, given, timeout));
+      $('.js-yes', v).focus({ preventScroll: true });
+      $('.reveal', v).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    function settle(right, given, timeout) {
       record(q, right);
       $$('.opt', host).forEach(b => { b.disabled = true; if (norm(b.dataset.o) === norm(q.a)) b.classList.add('is-right'); else if (b.dataset.o === given) b.classList.add('is-wrong'); });
       if (input) { $('.js-input', host).hidden = true; }
@@ -203,7 +225,7 @@
         <div class="reveal">
           ${!useOptions && res.given ? `<div class="reveal__label">Вы написали</div><div class="reveal__yours${res.right ? '' : ' is-bad'}">${esc(res.given)}</div>` : ''}
           <div class="reveal__label">Правильный ответ</div>
-          <p class="reveal__answer">${esc(q.a)}</p>
+          <p class="reveal__answer${q.a.length > 60 ? ' reveal__answer--long' : ''}">${esc(q.a)}</p>
           ${q.zachet ? `<div class="reveal__label">Зачёт</div><p class="reveal__text">${esc(q.zachet)}</p>` : ''}
           ${q.comment ? `<div class="reveal__label">Комментарий</div><p class="reveal__text">${esc(q.comment)}</p>` : ''}
           <p class="credit">
@@ -317,7 +339,7 @@
 
   // ---------- главная ----------
   function home() {
-    const text = QS.filter(q => !q.img), pics = QS.filter(q => q.img), logicN = QS.filter(q => q.set === 'chgk').length;
+    const text = QS.filter(q => !q.img), pics = QS.filter(q => q.img), logicN = QS.filter(isLogic).length;
     if (!QS.length) return render('<div class="panel empty"><h2>База вопросов не загружена</h2><p class="muted">Нет файла data/questions.js. Соберите его: python3 tools/build_db.py</p></div>');
     const answered = Object.keys(store.seen).filter(id => byId.has(id)).length;
     render(`
@@ -345,7 +367,7 @@
       // через раз вопрос на логику (из лёгких), через раз на эрудицию
       const wantLogic = used.size % 2 === 0;
       const short = QS.filter(q => !used.has(q.id) && q.q.length < 260 && (q.level || 2) <= 2);
-      const kind = short.filter(q => (q.set === 'chgk') === wantLogic);
+      const kind = short.filter(q => isLogic(q) === wantLogic);
       const pool = shuffle(kind.length ? kind : short);
       const q = pool.find(x => !store.seen[x.id]) || pool[0]; if (!q) return;
       used.add(q.id);
@@ -358,7 +380,6 @@
   }
 
   // ---------- игра ----------
-  const isLogic = q => q.set === 'chgk';
   function gameSetup() {
     const text = QS.filter(q => !q.img && !isLogic(q));
     const facts = text.filter(q => !q.options).length >= 12 ? text.filter(q => !q.options) : text;

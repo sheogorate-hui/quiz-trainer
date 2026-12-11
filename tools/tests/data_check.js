@@ -12,7 +12,8 @@ const withOpt = QS.filter(q => q.options);
 out('варианты: не 4', withOpt.filter(q => q.options.length !== 4).map(q => q.id + ' ' + q.options.length));
 out('варианты: нет правильного', withOpt.filter(q => !q.options.some(o => norm(o) === norm(q.a))).map(q => q.id + ' | ' + q.a + ' | ' + q.options.join(' / ')));
 out('варианты: повторы', withOpt.filter(q => new Set(q.options.map(norm)).size !== q.options.length).map(q => q.id + ' | ' + q.options.join(' / ')));
-out('ответ не засчитывается сам себе', QS.filter(q => !isRight(q, q.a)).map(q => q.id + ' | ' + q.a));
+out('ответ не засчитывается сам себе', QS.filter(q => !q.self && !isRight(q, q.a)).map(q => q.id + ' | ' + q.a));
+out('самопроверка: вопросов с развёрнутым ответом', QS.filter(q => q.self).map(q => q.id), 0);
 out('вариант accept не засчитывается', QS.filter(q => (q.accept || []).some(v => norm(v) && !isRight(q, v))).map(q => q.id));
 out('ответ виден в тексте вопроса', QS.filter(q => norm(q.a).length >= 4 && (' ' + norm(q.q) + ' ').includes(' ' + norm(q.a) + ' ')).map(q => `${q.id} [${q.set}] ${q.q.slice(0, 90)} => ${q.a}`), 40);
 out('вариант accept виден в тексте вопроса', QS.filter(q => (q.accept || []).some(v => norm(v).length >= 4 && (' ' + norm(q.q) + ' ').includes(' ' + norm(v) + ' '))).map(q => `${q.id} [${q.set}] ${q.q.slice(0, 90)} => ${q.a} | ${q.accept.join(';')}`), 40);
@@ -26,7 +27,7 @@ out('ответ со скобками/слэшем/«или»', QS.filter(q => /
 // чужой правильный ответ засчитывается как свой (внутри одного вида вопросов)
 const sets = {}; QS.forEach(q => (sets[q.set] = sets[q.set] || []).push(q));
 const conf = [];
-for (const [s, qs] of Object.entries(sets)) { if (s === 'si' || s === 'chgk') continue;
+for (const [s, qs] of Object.entries(sets)) { if (s === 'si' || s === 'chgk' || s === 'qv') continue;   // у авторских вопросов совпадение ответов не ошибка
   const answers = [...new Set(qs.map(q => q.a))];
   const seen = new Set();
   for (const q of qs) for (const o of answers) { if (norm(o) === norm(q.a)) continue; if ((q.accept||[]).some(v => norm(v) === norm(o))) continue; const k = s + '|' + [q.a, o].sort().join('|'); if (isRight(q, o) && !seen.has(k)) { seen.add(k); conf.push(`[${s}] правильный «${q.a}», засчитано «${o}»`); } } }
