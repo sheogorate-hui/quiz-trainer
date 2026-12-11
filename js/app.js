@@ -15,7 +15,20 @@
   let store = defaults();
   try {
     const raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
-    if (raw) store = Object.assign(defaults(), raw, { prefs: Object.assign(defaults().prefs, raw.prefs) });
+    if (raw && typeof raw === 'object') {            // берём только то, что похоже на наши данные
+      const ok = v => v && typeof v === 'object' && !Array.isArray(v);
+      if (ok(raw.seen)) Object.entries(raw.seen).forEach(([id, v]) => {
+        if (ok(v) && Number.isFinite(v.r) && Number.isFinite(v.w)) store.seen[id] = { r: v.r, w: v.w, miss: !!v.miss, t: v.t || 0 };
+      });
+      if (Array.isArray(raw.games)) store.games = raw.games.filter(g => ok(g) && Number.isFinite(g.ok) && Number.isFinite(g.total)).slice(0, 30);
+      if (ok(raw.prefs)) {
+        const p = raw.prefs, d = store.prefs;
+        if ([0, 30, 60].includes(p.time)) d.time = p.time;
+        if (['all', 'text', 'pic'].includes(p.kind)) d.kind = p.kind;
+        if (Array.isArray(p.cats)) d.cats = p.cats.filter(c => typeof c === 'string');
+        d.options = !!p.options;
+      }
+    }
   } catch (e) { /* приватный режим: работаем без сохранения */ }
   const save = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) { /* нет места или запрет */ } };
 
@@ -65,9 +78,10 @@
   }
 
   // ---------- проверка ответа ----------
-  const norm = s => String(s || '').toLowerCase().replace(/[\u0300\u0301]/g, '').replace(/ё/g, 'е')
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+  const clean = s => String(s || '').normalize('NFC').toLowerCase().replace(/[̀́]/g, '').replace(/ё/g, 'е')
     .replace(/[^a-zа-я0-9]+/gi, ' ').replace(/\s+/g, ' ').trim();
+  const BRACKETS = /\([^)]*\)|\[[^\]]*\]/g;
+  const norm = s => clean(String(s || '').replace(BRACKETS, ' '));
   function lev(a, b) {
     if (Math.abs(a.length - b.length) > 2) return 3;
     let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -82,16 +96,48 @@
   function sameWord(a, b) {
     if (a === b) return true;
     const m = Math.min(a.length, b.length);
-    if (m <= 4 || Math.abs(a.length - b.length) > 3 || /\d/.test(a + b)) return false;
+    if (m <= 4 || /\d/.test(a + b)) return false;
     let p = 0; while (p < m && a[p] === b[p]) p++;
-    return p >= Math.max(4, Math.ceil(m * 0.75));
+    return p >= Math.max(4, Math.ceil(m * 0.75)) && a.length - p <= 3 && b.length - p <= 3;   // расходятся только окончания
   }
+  // «В. Гауф», «Маяковский В.В.»: инициалы для зачёта не нужны
+  const noInitials = s => { let p; do { p = s; s = s.replace(/(^|[\s.])[А-ЯЁ]\.(?=\s|[А-ЯЁ]|$)/g, '$1'); } while (s !== p); return s; };
+  // все написания, которые засчитываются: сам ответ, зачёт из источника, варианты со скобками и без
+  function variants(q) {
+    const out = new Set();
+    const add = s => { const n = clean(s); if (n) out.add(n); };
+    for (const given of [q.a, ...(q.accept || [])]) {
+      for (const raw of new Set([String(given || ''), noInitials(String(given || ''))])) {
+        const bare = raw.replace(BRACKETS, ' ');
+        add(bare);                                    // без скобок: «[Боба] Дилана» -> «Дилана»
+        add(raw.replace(/[()\[\]]/g, ''));            // со словами из скобок: «Боба Дилана», «гаруспик[ом]» -> «гаруспиком»
+        // отдельно то, что в скобках: второй вариант ответа в «Своей игре» («Джомолунгма (Эверест)»)
+        // и русское произношение латинского ответа в ЧГК («GoPro [гоу про]»)
+        const latin = !/[а-яё]/i.test(bare);
+        for (const m of raw.matchAll(/\(([^)]+)\)|\[([^\]]+)\]/g)) {
+          const t = (m[1] || m[2]).trim();
+          if (clean(t).length >= 3 && (latin || (q.set === 'si' && /^[А-ЯЁA-Z]/.test(t)))) add(t);
+        }
+      }
+    }
+    return [...out];
+  }
+  // ответы на вопросы с вариантами (страны, столицы, элементы, люди): чужой ответ не может быть «опечаткой» в своём
+  const KNOWN = new Set();
+  QS.forEach(q => { if (q.options) [q.a, ...q.options].forEach(o => KNOWN.add(clean(o))); });
+  // слова, которые рядом с числом можно не писать: «в 1980 году» = «1980», «на 3-ей» = «3»
+  const FILL = new Set('в на о году год года г ей ой ый ая ое й я е м х лет век века веке градусов градуса'.split(' '));
+  const core = s => s.split(' ').filter(w => !FILL.has(w));
   function isRight(q, input) {
-    const x = norm(input); if (!x) return false;
-    const vars = [...new Set([q.a, ...(q.accept || [])].map(norm).filter(Boolean))];
+    const x = clean(input); if (!x) return false;
+    const vars = variants(q);
+    if (vars.includes(x)) return true;
+    if (KNOWN.has(x)) return false;                              // «Австрия» вместо «Австралии» не опечатка
     return vars.some(v => {
-      if (v === x) return true;
-      if (/\d/.test(v) || /\d/.test(x)) return false;          // числа и даты только точно
+      if (/\d/.test(v) || /\d/.test(x)) {                        // числа и даты только точно, но без обязательных «году», «лет»
+        const a = core(v), b = core(x);
+        return a.length === b.length && a.length > 0 && a.every((w, i) => (/\d/.test(w + b[i]) ? w === b[i] : sameWord(w, b[i])));
+      }
       const L = Math.max(v.length, x.length);
       if (lev(v, x) <= (L <= 4 ? 0 : L <= 8 ? 1 : 2)) return true; // опечатки прощаем
       const a = v.split(' '), b = x.split(' ');
@@ -113,8 +159,8 @@
 
   // ---------- экран вопроса ----------
   // item: { q, mode: 'open' | 'choice', time: секунды или 0, label, n, total, color }
-  // done(result): { right, given, timeout }
-  function ask(host, item, done, nextLabel) {
+  // onAnswer(result) зовётся сразу после ответа, done(result) после кнопки «Дальше»; result: { right, given, timeout }
+  function ask(host, item, done, nextLabel, onAnswer) {
     const { q, mode, time } = item;
     const useOptions = mode === 'choice' && q.options && q.options.length > 1;
     const isFlag = q.set === 'flags';
@@ -145,6 +191,7 @@
       $$('.opt', host).forEach(b => { b.disabled = true; if (norm(b.dataset.o) === norm(q.a)) b.classList.add('is-right'); else if (b.dataset.o === given) b.classList.add('is-wrong'); });
       if (input) { $('.js-input', host).hidden = true; }
       const res = { right, given, timeout: !!timeout };
+      if (onAnswer) onAnswer(res);
       showVerdict(res);
     }
     function showVerdict(res) {
@@ -170,12 +217,13 @@
         </div>`;
       $('.js-next', v).focus({ preventScroll: true });
       $('.js-next', v).addEventListener('click', () => done(res));
+      $('.js-next', v).addEventListener('keydown', e => { if (e.repeat) e.preventDefault(); });   // зажатый Enter не листает вопросы
       const flip = $('.js-flip', v);
       if (flip) flip.addEventListener('click', () => { res.right = !res.right; rerecord(q, res.right); showVerdict(res); });
       $('.reveal', v).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
     function onKey(e) {
-      if (finished || !useOptions) return;
+      if (finished || !useOptions || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;   // Cmd+1 переключает вкладку, а не отвечает
       const i = '1234'.indexOf(e.key);
       if (i >= 0 && q.options[i] !== undefined) { e.preventDefault(); finish(q.options[i]); }
     }
@@ -184,7 +232,12 @@
       $$('.opt', host).forEach(b => b.addEventListener('click', () => finish(b.dataset.o)));
       document.addEventListener('keydown', onKey);
     } else {
-      $('form', host).addEventListener('submit', e => { e.preventDefault(); finish(input.value.trim()); });
+      $('form', host).addEventListener('submit', e => {
+        e.preventDefault();
+        if (input.value.trim()) return finish(input.value.trim());
+        input.placeholder = 'напишите ответ или нажмите «Не знаю»'; input.focus();   // пустой бланк случайно не сдать
+      });
+      input.addEventListener('keydown', e => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
       $('.js-skip', host).addEventListener('click', () => finish(''));
       input.focus({ preventScroll: true });
     }
@@ -199,7 +252,7 @@
         if (left <= 0) finish(input ? input.value.trim() : '', true);   // время вышло: бланки собирают
       }, 200);
     }
-    slip.scrollIntoView({ block: 'start', behavior: 'auto' });
+    slip.scrollIntoView({ block: item.scroll || 'start', behavior: 'auto' });
     return stop;
   }
 
@@ -234,7 +287,8 @@
       $('.js-quit').addEventListener('click', finishAll);
       const shown = Object.assign({ n: cfg.endless ? n : qi + 1, total: cfg.endless ? 0 : r.items.length, label: r.title, color: r.color }, item);
       const lastOne = !cfg.endless && ri === cfg.rounds.length - 1 && qi === r.items.length - 1;
-      stopAsk = ask($('#askHost'), shown, res => { results.push(Object.assign({ q: item.q, round: ri }, res)); qi++; next(); }, lastOne ? 'К итогам' : 'Дальше');
+      stopAsk = ask($('#askHost'), shown, () => { qi++; next(); }, lastOne ? 'К итогам' : 'Дальше',
+        res => { res.q = item.q; res.round = ri; results.push(res); });   // тот же объект: ручной зачёт меняет и итог
     }
     function finishAll() {
       if (stopAsk) stopAsk();
@@ -265,7 +319,7 @@
   function home() {
     const text = QS.filter(q => !q.img), pics = QS.filter(q => q.img);
     if (!QS.length) return render('<div class="panel empty"><h2>База вопросов не загружена</h2><p class="muted">Нет файла data/questions.js. Соберите его: python3 tools/build_db.py</p></div>');
-    const answered = Object.keys(store.seen).length;
+    const answered = Object.keys(store.seen).filter(id => byId.has(id)).length;
     render(`
       <div class="home">
         <div>
@@ -275,7 +329,7 @@
             <a class="btn btn--sun" href="#/game">Сыграть игру</a>
             <a class="btn btn--line" href="#/train">Выбрать темы</a>
           </div>
-          <p class="muted small" style="margin-top:18px">${answered ? `Вы уже ответили на ${answered} ${plural(answered, 'вопрос', 'вопроса', 'вопросов')} из ${QS.length}.` : 'Справа разминочный вопрос: можно ответить прямо сейчас.'}</p>
+          <p class="muted small" style="margin-top:18px">${answered ? `Вы уже ответили на ${answered} ${plural(answered, 'вопрос', 'вопроса', 'вопросов')} из ${QS.length}.` : 'Разминочный вопрос уже на бланке: можно ответить прямо сейчас.'}</p>
         </div>
         <div class="home__slip" id="warm"></div>
       </div>
@@ -291,8 +345,9 @@
       const pool = shuffle(QS.filter(q => !used.has(q.id) && q.q.length < 220 && (q.level || 2) <= 2));
       const q = pool.find(x => !store.seen[x.id]) || pool[0]; if (!q) return;
       used.add(q.id);
-      stopAsk = ask($('#warm'), { q, mode: 'open', time: 0, label: 'Разминка · ' + q.cat, n: used.size, total: 0, color: 1 }, warm, 'Ещё вопрос');
-      window.scrollTo(0, 0);
+      const first = used.size === 1;
+      stopAsk = ask($('#warm'), { q, mode: 'open', time: 0, label: 'Разминка · ' + q.cat, n: used.size, total: 0, color: 1, scroll: 'nearest' }, warm, 'Ещё вопрос');
+      if (first) window.scrollTo(0, 0);   // при открытии страницы показываем её с начала, дальше остаёмся у бланка
     };
     warm();
     const first = $('#ans'); if (first) first.blur();

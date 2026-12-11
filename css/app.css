@@ -189,3 +189,13 @@ table.sheet { width: 100%; border-collapse: collapse; margin: 14px 0 18px; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* штамп в момент удара крупнее бланка: не даём ему растянуть страницу вбок */
+html, body { overflow-x: clip; }
+@supports not (overflow: clip) { html, body { overflow-x: hidden; } }
+/* таблица статистики на узком экране */
+@media (max-width: 480px) {
+  .sheet th, .sheet td { padding-left: 5px; padding-right: 5px; }
+  .sheet th { font-size: 12px; letter-spacing: .03em; }
+  .meter { min-width: 44px; }
+}

@@ -51,6 +51,9 @@ THEME_CAT = {t: c for c, ts in SI_THEMES.items() for t in ts}
 SKIP_IDS = {504184, 504224, 504247, 504901, 505008, 505022, 505024, 505037, 504854}
 
 
+NOT_RUSSIAN = re.compile("[іїєґўІЇЄҐЎ]")      # украинские и белорусские буквы: тренажёр на русском
+
+
 def clean(s):
     return re.sub(r"[ \t]+\n", "\n", (s or "").replace("\r", "")).strip()
 
@@ -104,6 +107,9 @@ def gotquestions():
                 if not allowed(pack, tour, q):
                     continue
                 text = clean(q["text"])
+                if NOT_RUSSIAN.search(text + clean(q["answer"])) or "\n" in clean(q["answer"]) \
+                        or re.match(r"(дуплет|блиц)\b", text, re.I):
+                    continue            # вопросы на других языках, составные (дуплет, блиц) и с пометками в поле ответа
                 if pack.get("type") == "si":
                     cat = THEME_CAT.get(tour["title"].strip())
                     if not cat or len(text) > 400 or len(clean(q["answer"])) > 60:
@@ -178,6 +184,7 @@ def surname_variants(name):
     return out
 
 
+ACCEPT_EXTRA = {"Нестор Летописец": ["Нестор"]}
 BOOK_SKIP_AUTHORS = {"различные авторы", "аноним", "Моисей", "Лука", "Апостол Павел", "Иоанн Патмосский", "Гитлер", "Фу Си",
                      "Ватсьяяна Малланага", "Вьяса", "Вальмики"}
 
@@ -211,7 +218,7 @@ def wikidata():
     for i, c in enumerate(cs):
         lvl = 1 if i < 60 else 2 if i < 130 else 3
         add(c["key"], "flags", "География", lvl, "Флаг какой страны перед вами?", c["name"], names, img(c))
-        if len(c["caps"]) == 1:
+        if len(c["caps"]) == 1 and c["caps"][0].lower() not in c["name"].lower():
             caps = [x["caps"][0] for x in cs if len(x["caps"]) == 1]
             add(c["key"], "capitals", "География", lvl, f"Назовите столицу страны: {c['name']}.", c["caps"][0], caps)
 
@@ -266,8 +273,8 @@ def wikidata():
         bs.append(b)
     for i, b in enumerate(bs):
         a = b["authors"][0]
-        add(b["key"], "books", "Литература", 1 if i < 50 else 2, f"Кто написал «{b['title']}»?", a,
-            [x["authors"][0] for x in bs], accept=surname_variants(a))
+        add(b["key"], "books", "Литература", 1 if i < 50 else 2, f"Кто автор произведения «{b['title']}»?", a,
+            [x["authors"][0] for x in bs], accept=surname_variants(a) + ACCEPT_EXTRA.get(a, []))
 
     fs = raw.get("films", [])
     for fm in fs:
